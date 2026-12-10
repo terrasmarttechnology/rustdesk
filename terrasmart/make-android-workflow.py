@@ -25,7 +25,11 @@ APK) and changes what they build and how it is signed and published:
   .deb files are kept with actions/cache, because the runners' Azure mirror
   sometimes crawls (100 MB in half an hour), which stretched builds to 2 h;
 - vcpkg keeps its built packages in a file cache saved with actions/cache,
-  because the x-gha backend upstream uses was removed from vcpkg.
+  because the x-gha backend upstream uses was removed from vcpkg; upstream's
+  own file cache (since 1.5.4) is saved only by pushes to its master branch,
+  so its steps are left out;
+- jobs do not wait for upstream's validate-update-metadata-keys (since 1.5.4),
+  which checks the keys that sign upstream's update files and is not built here.
 
 Run it again after moving the branch onto a new upstream release:
 
@@ -45,6 +49,11 @@ VCPKG_CACHE = "${{ github.workspace }}-vcpkg-bincache"
 APT_CACHE = "${{ runner.temp }}/apt-archives"
 ACTIONS_CACHE = "actions/cache@caa296126883cff596d87d8935842f9db880ef25"  # v5.1.0
 ABIS = ["aarch64-linux-android", "armv7-linux-androideabi"]
+# Upstream jobs that the kept jobs wait for but that are not needed here. A job
+# that waits for any other job that is not kept stops this script.
+SKIPPED_NEEDS = {"validate-update-metadata-keys"}
+# Upstream's composite actions for its own vcpkg file cache.
+UPSTREAM_VCPKG_CACHE = "./.github/actions/vcpkg-cache-"
 # What deploy-to-headwind.sh reads, from this repository's secrets.
 HEADWIND_ENV = {
     "HEADWIND_MDM_URL": "${{ secrets.HEADWIND_MDM_URL }}",
@@ -221,6 +230,19 @@ def apk_job(job):
     return job
 
 
+def keep_built_needs(jobs):
+    for name, job in jobs.items():
+        needs = job.get("needs", [])
+        needs = [n for n in (needs if isinstance(needs, list) else [needs]) if n not in SKIPPED_NEEDS]
+        unknown = [n for n in needs if n not in jobs]
+        if unknown:
+            raise SystemExit(f"upstream's workflow changed: {name} waits for {unknown}, which this workflow does not build")
+        if needs:
+            job["needs"] = needs
+        else:
+            job.pop("needs", None)
+
+
 def adapt(job):
     job.pop("if", None)  # the universal APK is always built
     needs = job.get("needs", [])
@@ -230,6 +252,13 @@ def adapt(job):
         name = step.get("name", "")
         if name == "Publish unsigned apk package":
             continue
+        if str(step.get("uses", "")).startswith(UPSTREAM_VCPKG_CACHE):
+            continue
+        if "steps.vcpkg-cache.outputs" in str(step.get("env", {}).get("VCPKG_BINARY_SOURCES", "")):
+            # vcpkg then reads the workflow's VCPKG_BINARY_SOURCES (VCPKG_CACHE).
+            del step["env"]["VCPKG_BINARY_SOURCES"]
+            if not step["env"]:
+                del step["env"]
         if name == "Install dependencies":
             steps.append(apt_timeouts_step())
             steps.append(apt_cache_step())
@@ -303,6 +332,7 @@ def main():
     jobs["generate-bridge"] = src["jobs"]["generate-bridge"]
     jobs["build-rustdesk-android"] = adapt(lib_job(src["jobs"]["build-rustdesk-android"]))
     jobs["build-rustdesk-android-universal"] = adapt(apk_job(src["jobs"]["build-rustdesk-android-universal"]))
+    keep_built_needs(jobs)
 
     out = {
         "name": "TerraSmart Destek Android",
