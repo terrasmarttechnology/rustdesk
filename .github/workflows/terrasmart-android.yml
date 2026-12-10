@@ -68,8 +68,6 @@ jobs:
           if [ -z "${!v}" ]; then echo "::error::A Headwind secret (HEADWIND_MDM_URL, HEADWIND_LOGIN, HEADWIND_PASSWORD) is missing; add it or leave headwind_configuration empty"; exit 1; fi
         done
   generate-bridge:
-    needs:
-    - validate-update-metadata-keys
     uses: ./.github/workflows/bridge.yml
     with:
       use-cache: ${{ !inputs.upload-artifact }}
@@ -208,15 +206,7 @@ jobs:
         vcpkgDirectory: /opt/artifacts/vcpkg
         vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
         doNotCache: ${{ inputs.upload-artifact }}
-    - name: Restore vcpkg binary cache
-      id: vcpkg-cache
-      if: ${{ !inputs.upload-artifact }}
-      uses: ./.github/actions/vcpkg-cache-restore
-      with:
-        name: ${{ matrix.job.target }}
     - name: Install vcpkg dependencies
-      env:
-        VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources || 'clear' }}
       run: |
         case ${{ matrix.job.target }} in
           aarch64-linux-android)
@@ -243,11 +233,6 @@ jobs:
           exit 1
         fi
       shell: bash
-    - name: Save vcpkg binary cache
-      if: ${{ !inputs.upload-artifact && github.ref == 'refs/heads/master' }}
-      uses: ./.github/actions/vcpkg-cache-save
-      with:
-        name: ${{ matrix.job.target }}
     - name: Restore bridge files
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
       with:
