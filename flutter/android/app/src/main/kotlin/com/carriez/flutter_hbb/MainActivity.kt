@@ -81,11 +81,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        if (MainService.isReady) {
-            Intent(activity, MainService::class.java).also {
-                bindService(it, serviceConnection, Context.BIND_AUTO_CREATE)
-            }
-        }
+        attachToService()
         flutterMethodChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             channelTag
@@ -100,8 +96,18 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // TerraSmart Destek: the service often starts without the UI (boot, accessibility, restart).
+    private fun attachToService() {
+        if (mainService == null && (MainService.isServing || MainService.isReady)) {
+            Intent(activity, MainService::class.java).also {
+                bindService(it, serviceConnection, Context.BIND_AUTO_CREATE)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        attachToService()
         val inputPer = InputService.isOpen
         activity.runOnUiThread {
             flutterMethodChannel?.invokeMethod(
@@ -304,6 +310,8 @@ class MainActivity : FlutterActivity() {
             // make sure result will be invoked, otherwise flutter will await forever
             when (call.method) {
                 "init_service" -> {
+                    // TerraSmart Destek: register first, so that refusing "Start now" does not matter
+                    TerraSmartRegistration.start(this, "started from the app")
                     Intent(activity, MainService::class.java).also {
                         bindService(it, serviceConnection, Context.BIND_AUTO_CREATE)
                     }
@@ -369,6 +377,10 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "check_service" -> {
+                    Companion.flutterMethodChannel?.invokeMethod(
+                        "on_state_changed",
+                        mapOf("name" to "service", "value" to MainService.isServing.toString())
+                    )
                     Companion.flutterMethodChannel?.invokeMethod(
                         "on_state_changed",
                         mapOf("name" to "input", "value" to InputService.isOpen.toString())

@@ -27,6 +27,16 @@ object TerraSmartMdm {
 
     fun isStartRequest(intent: Intent?) = intent?.action == ACTION_START_SERVICE
 
+    // The ID the launcher took from this process.
+    @Volatile
+    private var reportedId = ""
+
+    // For MainService, which runs without the UI: called again and again, so that an ID the
+    // launcher did not take yet, or one the server made us change, still gets there.
+    fun reportIdIfNew(context: Context, id: String) {
+        if (id != reportedId) reportId(context, id)
+    }
+
     fun reportId(context: Context, id: String) {
         if (id.isEmpty()) return
         // Tablet set-up in the panel reads the ID from here over adb (it is shown on screen anyway)
@@ -35,7 +45,10 @@ object TerraSmartMdm {
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
                 try {
-                    service?.let { setCustom(it, id) }
+                    service?.let {
+                        setCustom(it, id)
+                        reportedId = id
+                    }
                     Log.d(TAG, "RustDesk ID sent to Headwind as custom$FIELD")
                 } catch (e: Exception) {
                     Log.w(TAG, "Headwind did not take the RustDesk ID: $e")

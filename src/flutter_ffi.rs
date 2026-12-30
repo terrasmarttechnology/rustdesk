@@ -3187,6 +3187,18 @@ pub mod server_side {
         jboolean::from(crate::server::is_clipboard_service_ok())
     }
 
+    /// TerraSmart Destek: MainService reports the ID to Headwind MDM without the Flutter UI.
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_getMyId(env: JNIEnv, _class: JClass) -> jstring {
+        // Loading the config before startServer sets APP_DIR would make up a new ID.
+        let id = if config::APP_DIR.read().unwrap().is_empty() {
+            "".to_owned()
+        } else {
+            config::Config::get_id()
+        };
+        return env.new_string(id).unwrap_or_default().into_raw();
+    }
+
     /// Keeps `enable-keyboard` in step with InputService when the Flutter UI is not running.
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_setInputServiceOpen(

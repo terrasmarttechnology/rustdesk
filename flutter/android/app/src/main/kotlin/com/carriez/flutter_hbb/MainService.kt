@@ -128,7 +128,13 @@ class MainService : Service() {
                         translate("Share screen")
                     }
                     if (authorized) {
-                        if (!isFileTransfer && !isStart) {
+                        // TerraSmart Destek: startCapture asks for screen capture when there is
+                        // none; do not ask for connections that show no screen.
+                        val showsScreen = !isFileTransfer &&
+                                !jsonObject.optBoolean("is_terminal") &&
+                                !jsonObject.optBoolean("is_view_camera") &&
+                                jsonObject.optString("port_forward").isEmpty()
+                        if (!isFileTransfer && !isStart && (isReady || showsScreen)) {
                             startCapture()
                         }
                         onClientAuthorizedNotification(id, type, username, peerId)
@@ -199,6 +205,15 @@ class MainService : Service() {
             get() = _isStart
         val isAudioStart: Boolean
             get() = _isAudioStart
+
+        // TerraSmart Destek: started and registering with the ID server, with or without
+        // screen capture. False again once the operator stops the service.
+        @Volatile
+        private var _isServing = false
+        val isServing: Boolean
+            get() = _isServing
+        private const val ID_REPORT_INTERVAL = 60_000L
+        private const val CAPTURE_REQUEST_REPEAT = 5_000L
     }
 
     private val logTag = "LOG_SERVICE"
@@ -212,6 +227,7 @@ class MainService : Service() {
     private var mediaProjectionCallback: MediaProjection.Callback? = null
     private var captureRestartPending = false
     private var captureRestartInVoiceCall = false
+    private var captureRequestedAt = 0L
     private val mediaProjectionResultReceiver =
         object : ResultReceiver(Handler(Looper.getMainLooper())) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
@@ -250,16 +266,52 @@ class MainService : Service() {
 
         // keep the config dir same with flutter
         val prefs = applicationContext.getSharedPreferences(KEY_SHARED_PREFERENCES, FlutterActivity.MODE_PRIVATE)
-        val configPath = prefs.getString(KEY_APP_DIR_CONFIG_PATH, "") ?: ""
+        // TerraSmart Destek: the UI saves the path, but it may never have been opened. Its path
+        // is Flutter's documents directory; an empty one would lose the ID at every start.
+        val configPath = prefs.getString(KEY_APP_DIR_CONFIG_PATH, "").orEmpty()
+            .ifEmpty { getDir("flutter", MODE_PRIVATE).path }
         val homePath = applicationContext.getExternalFilesDir(null)?.absolutePath
             ?: applicationContext.filesDir.absolutePath
         FFI.startServer(configPath, homePath, "")
         FFI.setInputServiceOpen(InputService.isOpen)
 
-        createForegroundNotification()
+        enterForeground()
+    }
+
+    // TerraSmart Destek: when Android restarts the service in the background without any of the
+    // exemptions listed in TerraSmartRegistration, startForeground throws. Stay registered as a
+    // plain service then instead of crashing again and again.
+    private fun enterForeground() {
+        try {
+            createForegroundNotification()
+        } catch (e: IllegalStateException) { // ForegroundServiceStartNotAllowedException
+            Log.w(logTag, "Android refused the foreground service: $e")
+        }
+    }
+
+    // TerraSmart Destek: register with the ID server, without screen capture.
+    private fun serve() {
+        _isServing = true
+        // Also clears a "stop-service" left from an earlier stop or a refused "Start now".
+        FFI.startService()
+        enterForeground()
+        checkMediaPermission()
+        serviceHandler?.let {
+            it.removeCallbacks(idReport)
+            it.post(idReport)
+        }
+    }
+
+    private val idReport = object : Runnable {
+        override fun run() {
+            TerraSmartMdm.reportIdIfNew(applicationContext, FFI.getMyId())
+            serviceHandler?.postDelayed(this, ID_REPORT_INTERVAL)
+        }
     }
 
     override fun onDestroy() {
+        _isServing = false
+        serviceHandler?.removeCallbacks(idReport)
         checkMediaPermission()
         stopService(Intent(this, FloatingWindowService::class.java))
         super.onDestroy()
@@ -347,7 +399,10 @@ class MainService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d("whichService", "this service: ${Thread.currentThread()}")
         super.onStartCommand(intent, flags, startId)
-        if (intent?.action == ACT_INIT_MEDIA_PROJECTION_AND_SERVICE) {
+        // A null intent is Android restarting the service after the process died.
+        if (intent == null || intent.action == TerraSmartRegistration.ACTION_REGISTER) {
+            serve()
+        } else if (intent.action == ACT_INIT_MEDIA_PROJECTION_AND_SERVICE) {
             if (intent.getBooleanExtra(EXT_INIT_FROM_BOOT, false)) {
                 FFI.startService()
             }
@@ -362,7 +417,9 @@ class MainService : Service() {
                 requestMediaProjection()
             }
         }
-        return START_NOT_STICKY // don't use sticky (auto restart), the new service (from auto restart) will lose control
+        // TerraSmart Destek: upstream is not sticky because the UI loses control of a restarted
+        // service; here MainActivity binds to any serving service (attachToService).
+        return START_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -383,6 +440,7 @@ class MainService : Service() {
 
     @Synchronized
     private fun cancelMediaProjectionRecovery() {
+        captureRequestedAt = 0
         captureRestartPending = false
         captureRestartInVoiceCall = false
     }
@@ -577,6 +635,16 @@ class MainService : Service() {
         }
         if (mediaProjection == null) {
             Log.w(logTag, "startCapture fail,mediaProjection is null")
+            // TerraSmart Destek: registered without screen capture, so ask for it now that
+            // someone is connecting; capture starts once the operator agrees. The UI and Rust
+            // both call this for one connection, hence the pause between requests.
+            val now = SystemClock.elapsedRealtime()
+            if (captureRequestedAt == 0L || now - captureRequestedAt > CAPTURE_REQUEST_REPEAT) {
+                captureRequestedAt = now
+                captureRestartPending = true
+                captureRestartInVoiceCall = inVoiceCall
+                requestMediaProjection(true)
+            }
             return false
         }
         captureRestartInVoiceCall = inVoiceCall
@@ -672,6 +740,8 @@ class MainService : Service() {
 
     fun destroy() {
         Log.d(logTag, "destroy service")
+        _isServing = false
+        serviceHandler?.removeCallbacks(idReport)
         _isReady = false
         _isAudioStart = false
 
@@ -692,6 +762,12 @@ class MainService : Service() {
     }
 
     fun checkMediaPermission(): Boolean {
+        Handler(Looper.getMainLooper()).post {
+            MainActivity.flutterMethodChannel?.invokeMethod(
+                "on_state_changed",
+                mapOf("name" to "service", "value" to isServing.toString())
+            )
+        }
         Handler(Looper.getMainLooper()).post {
             MainActivity.flutterMethodChannel?.invokeMethod(
                 "on_state_changed",
@@ -849,6 +925,7 @@ class MainService : Service() {
             PendingIntent.getActivity(this, 0, intent, FLAG_UPDATE_CURRENT)
         }
         val notification = notificationBuilder
+            .setSilent(true) // TerraSmart Destek: it now appears at every boot
             .setOngoing(true)
             .setSmallIcon(R.mipmap.ic_stat_logo)
             .setDefaults(Notification.DEFAULT_ALL)
@@ -927,6 +1004,7 @@ class MainService : Service() {
         peerId: String
     ) {
         val notification = notificationBuilder
+            .setSilent(false)
             .setOngoing(false)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setContentTitle(translate("Do you accept?"))
@@ -946,6 +1024,7 @@ class MainService : Service() {
     ) {
         cancelNotification(clientID)
         val notification = notificationBuilder
+            .setSilent(false)
             .setOngoing(false)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setContentTitle("$type ${translate("Established")}")
@@ -961,6 +1040,7 @@ class MainService : Service() {
         peerId: String
     ) {
         val notification = notificationBuilder
+            .setSilent(false)
             .setOngoing(false)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setContentTitle(translate("Do you accept?"))

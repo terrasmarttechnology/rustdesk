@@ -377,7 +377,9 @@ class ServerModel with ChangeNotifier {
 
   /// Toggle the screen sharing service.
   toggleService() async {
-    if (_isStart) {
+    // TerraSmart Destek: without screen capture the service only registers the tablet, and
+    // this asks for screen capture.
+    if (_isStart && (!isAndroid || _mediaOk)) {
       final res = await parent.target?.dialogManager
           .show<bool>((setState, close, context) {
         submit() => close(true);
@@ -455,7 +457,7 @@ class ServerModel with ChangeNotifier {
   /// TerraSmart Destek: start the service when the panel opened the app to do so
   /// (no confirmation here; Android's own screen capture prompt still asks).
   Future<void> terrasmartStartIfRequested() async {
-    if (!isAndroid || _isStart) return;
+    if (!isAndroid || _mediaOk) return;
     if (await parent.target?.invokeMethod("terrasmart_take_start_request") == true) {
       await startService();
     }
@@ -485,6 +487,17 @@ class ServerModel with ChangeNotifier {
   changeStatue(String name, bool value) {
     debugPrint("changeStatue value $value");
     switch (name) {
+      case "service":
+        // TerraSmart Destek: the service starts by itself, without screen capture.
+        if (_isStart == value) return;
+        _isStart = value;
+        if (value) {
+          parent.target?.ffiModel
+              .updateEventListener(parent.target!.sessionId, "");
+          updateClientState();
+        }
+        androidUpdatekeepScreenOn();
+        break;
       case "media":
         _mediaOk = value;
         if (value && !_isStart) {

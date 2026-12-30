@@ -614,7 +614,9 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                 }
               }));
     }
-    enhancementsTiles.add(SettingsTile.switchTile(
+    // TerraSmart Destek: it always registers at boot (BootReceiver.kt), so no "Start on boot".
+    const alwaysStartsOnBoot = true;
+    if (!alwaysStartsOnBoot) enhancementsTiles.add(SettingsTile.switchTile(
         initialValue: _enableStartOnBoot,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(translate('Start on boot')),

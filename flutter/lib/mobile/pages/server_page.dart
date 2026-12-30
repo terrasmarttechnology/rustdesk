@@ -977,7 +977,7 @@ void androidChannelInit() {
           }
         case "on_media_projection_canceled":
           {
-            gFFI.serverModel.stopService();
+            // TerraSmart Destek: stay registered; the next connection asks again.
             break;
           }
         case "msgbox":
