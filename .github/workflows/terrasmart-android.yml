@@ -9,8 +9,7 @@ name: TerraSmart Destek Android
         default: '0'
         required: true
       headwind_configuration:
-        description: 'Headwind configuration to install it in (empty: do not deploy)'
-        default: VERA Development
+        description: 'Headwind configuration to install it in, e.g. VERA Development (empty: do not deploy)'
         required: false
 permissions:
   contents: write

@@ -25,7 +25,7 @@ Actions › **TerraSmart Destek Android** › Run workflow (branch `terrasmart`,
 checks every APK carries the certificate `b86ff2fa…2dec37`, and publishes the release
 `destek-<version>-r<revision>`. It then uploads `rustdesk-<version>-universal-signed.apk` to
 Headwind MDM as "TerraSmart Destek" and sets it to install in the configuration given as
-`headwind_configuration` (default `VERA Development`; empty skips Headwind). That needs the
+`headwind_configuration`, for example `VERA Development` (no default; empty skips Headwind). That needs the
 secrets `HEADWIND_MDM_URL`, `HEADWIND_LOGIN` and `HEADWIND_PASSWORD` (terrasmart-vera-android
 keeps the same values as `HEADWIND_MDM_URL`, `HEADWIND_MDM_USERNAME`, `HEADWIND_MDM_PASSWORD`).
 

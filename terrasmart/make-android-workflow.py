@@ -344,9 +344,10 @@ def main():
                         "default": "0",
                         "required": True,
                     },
+                    # No default: GitHub fills an input sent empty with its default, so
+                    # "empty: do not deploy" would still deploy to that configuration.
                     "headwind_configuration": {
-                        "description": "Headwind configuration to install it in (empty: do not deploy)",
-                        "default": "VERA Development",
+                        "description": "Headwind configuration to install it in, e.g. VERA Development (empty: do not deploy)",
                         "required": False,
                     },
                 }
