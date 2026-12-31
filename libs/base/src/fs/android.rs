@@ -63,6 +63,14 @@ pub fn home() -> ResultType<Option<String>> {
     Ok(Some(path.to_owned()))
 }
 
+/// TerraSmart Destek: the shared storage's path while the app has Android's "All files
+/// access". It is then the home folder, and so the limit, of remote file transfer.
+pub fn shared_storage() -> Option<String> {
+    let value = request(json!({"op": "shared_storage"})).ok()?;
+    let path = value.as_str().filter(|path| Path::new(path).is_absolute())?;
+    Some(path.to_owned())
+}
+
 pub fn allowed(path: &str) -> ResultType<bool> {
     if !home()?.map_or(false, |home| Path::new(path).starts_with(home)) {
         return Ok(false);

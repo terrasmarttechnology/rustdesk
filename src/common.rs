@@ -249,6 +249,7 @@ pub fn need_fs_cm_send_files() -> bool {
 }
 
 /// Android peers may access only the current shared file-transfer location.
+/// TerraSmart Destek: that is the whole shared storage when the app has "All files access".
 ///
 /// Every peer supplied path must be validated with this before it reaches the
 /// filesystem, for reads, writes, renames, creations and deletions alike. The path is

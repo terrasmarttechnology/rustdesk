@@ -160,6 +160,10 @@ pub fn get_path(path: &str) -> PathBuf {
 #[inline]
 pub fn get_home_as_string() -> String {
     #[cfg(target_os = "android")]
+    if let Some(path) = android::shared_storage() {
+        return path;
+    }
+    #[cfg(target_os = "android")]
     match android::home() {
         Ok(Some(path)) => return path,
         Ok(None) => {}

@@ -31,6 +31,7 @@ class ServerModel with ChangeNotifier {
   bool _inputOk = false;
   bool _audioOk = false;
   bool _fileOk = false;
+  bool _allFilesOk = false; // TerraSmart Destek: Android's "All files access"
   bool _clipboardOk = false;
   bool _showElevation = false;
   bool hideCm = false;
@@ -63,6 +64,8 @@ class ServerModel with ChangeNotifier {
   bool get audioOk => _audioOk;
 
   bool get fileOk => _fileOk;
+
+  bool get allFilesOk => _allFilesOk;
 
   bool get clipboardOk => _clipboardOk;
 
@@ -216,11 +219,22 @@ class ServerModel with ChangeNotifier {
     // and leave the workspace through Android's system document picker.
     final fileOption = await bind.mainGetOption(key: kOptionEnableFileTransfer);
     _fileOk = fileOption != 'N';
+    await checkAllFilesAccess();
 
     // clipboard
     final clipOption = await bind.mainGetOption(key: kOptionEnableClipboard);
     _clipboardOk = clipOption != 'N';
 
+    notifyListeners();
+  }
+
+  /// TerraSmart Destek: with this access remote file transfer reaches the whole shared
+  /// storage, without it only the app's own folder. It changes in Android's settings only.
+  Future<void> checkAllFilesAccess() async {
+    if (!isAndroid || androidVersion < 30) return;
+    final ok = await AndroidPermissionManager.check(kManageExternalStorage);
+    if (ok == _allFilesOk) return;
+    _allFilesOk = ok;
     notifyListeners();
   }
 

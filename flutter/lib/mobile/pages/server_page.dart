@@ -188,6 +188,7 @@ class _ServerPageState extends State<ServerPage> {
     super.initState();
     _updateTimer = periodic_immediate(const Duration(seconds: 3), () async {
       await gFFI.serverModel.fetchID();
+      await gFFI.serverModel.checkAllFilesAccess();
     });
     gFFI.serverModel.checkAndroidPermission();
   }
@@ -659,7 +660,15 @@ class _PermissionCheckerState extends State<PermissionChecker> {
             serverModel.toggleFile,
             enabled: !permissionChangeLocked,
           ),
+          // TerraSmart Destek: off, file transfer reaches only the app's own folder.
+          if (isAndroid && androidVersion >= 30)
+            PermissionRow(
+              'Tüm dosyalara erişim',
+              serverModel.allFilesOk,
+              () => AndroidPermissionManager.startAction(kActionAllFilesAccess),
+            ),
           if (isAndroid &&
+              !serverModel.allFilesOk &&
               !bind.isDisableSettings() &&
               !bind.isOutgoingOnly() &&
               bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) != 'Y')

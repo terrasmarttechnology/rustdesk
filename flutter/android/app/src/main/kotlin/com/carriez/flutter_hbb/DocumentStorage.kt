@@ -96,6 +96,7 @@ internal class DocumentStorage(private val context: Context) {
     private fun execute(request: JSONObject): Any? {
         val operation = request.getString("op")
         if (operation == "home") return home()
+        if (operation == "shared_storage") return TerraSmartFiles.sharedStorage()
         if (operation == "log_write") return logs.write(request.getString("message"))
         if (operation == "close") return descriptors.close(request)
         val path = request.getString("path")

@@ -17,6 +17,8 @@ Future<bool> showAndroidFileTransferSetup(FFI ffi) async {
       !_canConfigureSharedFolder(ffi)) {
     return true;
   }
+  // TerraSmart Destek: the whole shared storage is open already, there is no folder to choose.
+  if (await AndroidPermissionManager.check(kManageExternalStorage)) return true;
 
   try {
     final choice = await ffi.dialogManager.show<_FolderChoice>(
