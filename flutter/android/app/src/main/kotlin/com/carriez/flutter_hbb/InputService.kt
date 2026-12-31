@@ -25,11 +25,13 @@ import android.graphics.Rect
 import android.media.AudioManager
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+import android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
 import android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
 import android.view.inputmethod.EditorInfo
 import androidx.annotation.RequiresApi
 import java.util.*
 import java.lang.Character
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.max
 import hbb.MessageOuterClass.KeyEvent
@@ -71,6 +73,10 @@ const val WHEEL_STEP = 120
 const val WHEEL_DURATION = 50L
 const val LONG_TAP_DELAY = 200L
 
+// TerraSmart Destek, see clickInFilesApp
+private const val TAP_SLOP = 8
+private val FILES_APPS = setOf("com.android.documentsui", "com.google.android.documentsui")
+
 class InputService : AccessibilityService() {
 
     companion object {
@@ -106,6 +112,11 @@ class InputService : AccessibilityService() {
     private val wheelActionsQueue = LinkedList<GestureDescription>()
     private var isWheelActionsPolling = false
     private var isWaitingLongPress = false
+
+    // TerraSmart Destek: where and when the left button went down
+    private var tapX = 0
+    private var tapY = 0
+    private var tapTime = 0L
 
     private var fakeEditTextForTextStateCalculation: EditText? = null
 
@@ -152,6 +163,9 @@ class InputService : AccessibilityService() {
             }, longPressDuration)
 
             leftIsDown = true
+            tapX = mouseX
+            tapY = mouseY
+            tapTime = System.currentTimeMillis()
             startGesture(mouseX, mouseY)
             return
         }
@@ -167,6 +181,10 @@ class InputService : AccessibilityService() {
                 leftIsDown = false
                 isWaitingLongPress = false
                 endGesture(mouseX, mouseY)
+                val moved = abs(mouseX - tapX) + abs(mouseY - tapY)
+                if (moved <= TAP_SLOP && System.currentTimeMillis() - tapTime < longPressDuration) {
+                    clickInFilesApp(mouseX, mouseY)
+                }
                 return
             }
         }
@@ -269,6 +287,32 @@ class InputService : AccessibilityService() {
             builder.addStroke(stroke)
             wheelActionsQueue.offer(builder.build())
             consumeWheelActions()
+        }
+    }
+
+    // TerraSmart Destek: Android's Files app and file picker open a file or folder only on a tap
+    // from a finger, a stylus or a mouse, and Android sends a service's gestures without a tool
+    // type. Their list has a click action for accessibility services, so use that there too.
+    // Off the main thread, as it waits for the app in front.
+    private fun clickInFilesApp(x: Int, y: Int) {
+        thread {
+            runCatching {
+                val root = rootInActiveWindow ?: return@thread
+                val app = root.packageName?.toString() ?: return@thread
+                if (app !in FILES_APPS) return@thread
+                val list = root.findAccessibilityNodeInfosByViewId("$app:id/dir_list").firstOrNull()
+                    ?: return@thread
+                val bounds = Rect()
+                for (i in 0 until list.childCount) {
+                    val item = list.getChild(i) ?: continue
+                    item.refresh()
+                    item.getBoundsInScreen(bounds)
+                    if (!bounds.contains(x, y)) continue
+                    val opened = item.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    Log.d(logTag, "clickInFilesApp x:$x y:$y opened:$opened")
+                    return@thread
+                }
+            }.onFailure { Log.w(logTag, "clickInFilesApp: $it") }
         }
     }
 
@@ -785,6 +829,8 @@ class InputService : AccessibilityService() {
         } else {
             info.flags = FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
+        // TerraSmart Destek: clickInFilesApp finds the file list by its ID
+        info.flags = info.flags or FLAG_REPORT_VIEW_IDS
         setServiceInfo(info)
         fakeEditTextForTextStateCalculation = EditText(this)
         // Size here doesn't matter, we won't show this view.
